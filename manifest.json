@@ -1,0 +1,21 @@
+{
+  "name": "Furniture Designer",
+  "short_name": "Furniture",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f5f5f5",
+  "theme_color": "#2d89ef",
+  "orientation": "landscape",
+  "icons": [
+    {
+      "src": "image.jpeg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "image.jpeg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

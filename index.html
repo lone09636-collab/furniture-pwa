@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Furniture Designer PWA</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#2d89ef">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="image.jpeg">
+<style>
+  body { margin:0; font-family: Arial, sans-serif; background:#f5f5f5; }
+  header { background:#2d89ef; color:white; padding:10px; text-align:center; }
+  .screen { display:none; padding:10px; }
+  button { padding:8px 12px; margin:4px; border:none; background:#2d89ef; color:white; border-radius:5px; cursor:pointer; }
+  button:hover { background:#1b5fa8; }
+  .template-list { display:grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap:10px; }
+  .template-card { background:white; padding:10px; border-radius:5px; text-align:center; cursor:pointer; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+  #workspaceContainer { width:100%; height:300px; background:#ccc; touch-action:none; }
+  .side-panel { background:white; padding:10px; border-radius:5px; margin-top:10px; box-shadow:0 2px 5px rgba(0,0,0,0.1); }
+  .slider-container { display:flex; align-items:center; gap:4px; }
+  input[type="range"] { flex:1; }
+  label { font-size:12px; }
+  .dpad { display:grid; grid-template-columns: repeat(3, 40px); gap:5px; justify-content:center; margin-top:10px; }
+  .dpad button { padding:5px; background:#444; color:white; }
+  .measurement-panel { font-size: 14px; background:#f0f0f0; padding:6px; border-radius:5px; margin-top:8px; }
+  canvas { outline: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Furniture Designer</h1>
+</header>
+
+<img id="woodTexture" src="wood.jpeg" style="display:none" />
+
+<!-- Main Menu -->
+<div id="mainMenu" class="screen" style="display:block;">
+  <h2>Main Menu</h2>
+  <button onclick="showScreen('templatesScreen')">Create Project</button>
+  <button onclick="alert('Saved Projects feature coming soon!')">Saved Projects</button>
+</div>
+
+<!-- Templates Screen -->
+<div id="templatesScreen" class="screen">
+  <h2>Select Furniture Template</h2>
+  <div class="template-list">
+    <div class="template-card" onclick="startWorkspace('table')">Table</div>
+    <div class="template-card" onclick="startWorkspace('chair')">Chair</div>
+    <div class="template-card" onclick="startWorkspace('bookshelf')">Bookshelf</div>
+    <!-- Added templates -->
+    <div class="template-card" onclick="startWorkspace('bench')">Bench</div>
+    <div class="template-card" onclick="startWorkspace('bedframe')">Bedframe</div>
+    <div class="template-card" onclick="startWorkspace('drawer')">Drawer</div>
+  </div>
+  <button onclick="showScreen('mainMenu')">Back</button>
+</div>
+
+<!-- Workspace Screen -->
+<div id="workspaceScreen" class="screen">
+  <h2 id="workspaceTitle"></h2>
+  <div id="workspaceContainer"></div>
+
+  <div class="side-panel">
+    <h3>Parts</h3>
+    <div id="partsList"></div>
+  </div>
+
+  <div class="side-panel" id="customizationPanel" style="display:none;">
+    <h3>Customize</h3>
+    <div class="slider-container">
+      <label>Width</label>
+      <input type="range" min="10" max="300" step="1" id="widthSlider">
+    </div>
+    <div class="slider-container">
+      <label>Height</label>
+      <input type="range" min="10" max="300" step="1" id="heightSlider">
+    </div>
+    <div class="slider-container">
+      <label>Depth</label>
+      <input type="range" min="10" max="300" step="1" id="depthSlider">
+    </div>
+    <div class="slider-container">
+      <label>Rotation</label>
+      <input type="range" min="0" max="360" step="1" id="rotationSlider">
+    </div>
+
+    <!-- Measurement Panel -->
+    <div class="measurement-panel">
+      <strong>Measurements:</strong>
+      <div id="measurementValues"></div>
+      <label for="unitSelect">Unit:</label>
+      <select id="unitSelect" onchange="updateMeasurements()">
+        <option value="cm">cm</option>
+        <option value="in">inches</option>
+        <option value="ft">feet</option>
+      </select>
+    </div>
+
+    <!-- D-Pad -->
+    <div class="dpad">
+      <div></div>
+      <button onclick="movePart(0,0,-5)">&uarr;</button>
+      <div></div>
+      <button onclick="movePart(-5,0,0)">&larr;</button>
+      <div></div>
+      <button onclick="movePart(5,0,0)">&rarr;</button>
+      <div></div>
+      <button onclick="movePart(0,0,5)">&darr;</button>
+      <div></div>
+    </div>
+    <!-- Y axis -->
+    <div class="dpad" style="grid-template-columns: repeat(2, 60px);">
+      <button onclick="movePart(0,-5,0)">Y&uarr;</button>
+      <button onclick="movePart(0,5,0)">Y&darr;</button>
+    </div>
+
+    <button onclick="deletePart()">Delete</button>
+    <button onclick="undo()">Undo</button>
+    <button onclick="redo()">Redo</button>
+  </div>
+
+  <button onclick="showScreen('templatesScreen')">Back</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/p5@1.9.0/lib/p5.min.js"></script>
+<script>
+let currentTemplate = '';
+let parts = [];
+let selectedPart = null;
+let history = [], future = [];
+let p5Instance = null;
+let textureImg;
+let unit = "cm";
+
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.style.display = 'none');
+  document.getElementById(id).style.display = 'block';
+}
+
+function startWorkspace(templateName) {
+  currentTemplate = templateName;
+  document.getElementById('workspaceTitle').innerText = templateName.toUpperCase() + " Workspace";
+  showScreen('workspaceScreen');
+  initParts();
+  if (p5Instance) p5Instance.remove();
+  p5Instance = new p5(sketch, document.getElementById('workspaceContainer'));
+}
+
+function initParts() {
+  parts = [];
+
+  if (currentTemplate === 'table') {
+    parts.push({name:'Top', shapeType:'slab', w:200,h:10,d:120,x:0,y:-50,z:0,rot:0});
+    parts.push({name:'Leg1',shapeType:'leg',w:10,h:80,d:10,x:-90,y:0,z:-55,rot:0});
+    parts.push({name:'Leg2',shapeType:'leg',w:10,h:80,d:10,x:90,y:0,z:-55,rot:0});
+    parts.push({name:'Leg3',shapeType:'leg',w:10,h:80,d:10,x:-90,y:0,z:55,rot:0});
+    parts.push({name:'Leg4',shapeType:'leg',w:10,h:80,d:10,x:90,y:0,z:55,rot:0});
+  }
+
+  if (currentTemplate === 'chair') {
+    parts.push({name:'Seat',shapeType:'slab',w:100,h:10,d:100,x:0,y:-30,z:0,rot:0});
+    parts.push({name:'Backrest',shapeType:'panel',w:100,h:80,d:10,x:0,y:-70,z:45,rot:0});
+    parts.push({name:'Leg1',shapeType:'leg',w:10,h:50,d:10,x:-45,y:0,z:-45,rot:0});
+    parts.push({name:'Leg2',shapeType:'leg',w:10,h:50,d:10,x:45,y:0,z:-45,rot:0});
+    parts.push({name:'Leg3',shapeType:'leg',w:10,h:50,d:10,x:-45,y:0,z:45,rot:0});
+    parts.push({name:'Leg4',shapeType:'leg',w:10,h:50,d:10,x:45,y:0,z:45,rot:0});
+  }
+
+  if (currentTemplate === 'bookshelf') {
+    parts.push({name:'FrameL',shapeType:'panel',w:10,h:200,d:30,x:-65,y:-100,z:0,rot:0});
+    parts.push({name:'FrameR',shapeType:'panel',w:10,h:200,d:30,x:65,y:-100,z:0,rot:0});
+    parts.push({name:'Shelf1',shapeType:'slab',w:120,h:5,d:30,x:0,y:-50,z:0,rot:0});
+    parts.push({name:'Shelf2',shapeType:'slab',w:120,h:5,d:30,x:0,y:-100,z:0,rot:0});
+    parts.push({name:'Shelf3',shapeType:'slab',w:120,h:5,d:30,x:0,y:-150,z:0,rot:0});
+    parts.push({name:'Top',shapeType:'slab',w:140,h:5,d:30,x:0,y:-197,z:0,rot:0});
+    parts.push({name:'Base',shapeType:'slab',w:140,h:5,d:30,x:0,y:-5,z:0,rot:0});
+  }
+
+  // ===== Added templates =====
+  if (currentTemplate === 'bench') {
+    parts.push({name:'Seat',shapeType:'slab',w:220,h:12,d:60,x:0,y:-40,z:0,rot:0});
+    parts.push({name:'Leg1',shapeType:'leg',w:12,h:60,d:12,x:-95,y:0,z:-25,rot:0});
+    parts.push({name:'Leg2',shapeType:'leg',w:12,h:60,d:12,x:95,y:0,z:-25,rot:0});
+    parts.push({name:'Leg3',shapeType:'leg',w:12,h:60,d:12,x:-95,y:0,z:25,rot:0});
+    parts.push({name:'Leg4',shapeType:'leg',w:12,h:60,d:12,x:95,y:0,z:25,rot:0});
+    parts.push({name:'Stretcher',shapeType:'slab',w:200,h:10,d:10,x:0,y:-10,z:0,rot:0});
+  }
+
+  if (currentTemplate === 'bedframe') {
+    parts.push({name:'SideRailL',shapeType:'rail',w:220,h:12,d:10,x:0,y:-50,z:-70,rot:0});
+    parts.push({name:'SideRailR',shapeType:'rail',w:220,h:12,d:10,x:0,y:-50,z:70,rot:0});
+    parts.push({name:'Headboard',shapeType:'panel',w:220,h:80,d:12,x:0,y:-90,z:85,rot:0});
+    parts.push({name:'Footboard',shapeType:'panel',w:220,h:60,d:12,x:0,y:-80,z:-85,rot:0});
+    // Slats
+    for (let i = -60; i <= 60; i += 20) {
+      parts.push({name:'Slat ' + (i+61), shapeType:'slat', w:200, h:8, d:8, x:0, y:-60, z:i, rot:0});
+    }
+    // Legs
+    parts.push({name:'Leg1',shapeType:'leg',w:12,h:40,d:12,x:-100,y:-10,z:-85,rot:0});
+    parts.push({name:'Leg2',shapeType:'leg',w:12,h:40,d:12,x:100,y:-10,z:-85,rot:0});
+    parts.push({name:'Leg3',shapeType:'leg',w:12,h:40,d:12,x:-100,y:-10,z:85,rot:0});
+    parts.push({name:'Leg4',shapeType:'leg',w:12,h:40,d:12,x:100,y:-10,z:85,rot:0});
+  }
+
+  if (currentTemplate === 'drawer') {
+    parts.push({name:'OuterFrame',shapeType:'box',w:140,h:100,d:100,x:0,y:-60,z:0,rot:0});
+    parts.push({name:'InnerDrawer',shapeType:'box',w:120,h:80,d:80,x:0,y:-60,z:0,rot:0});
+    parts.push({name:'Handle',shapeType:'handle',w:30,h:8,d:8,x:0,y:-60,z:55,rot:0});
+    parts.push({name:'RailL',shapeType:'rail',w:100,h:6,d:6,x:-70,y:-60,z:0,rot:0});
+    parts.push({name:'RailR',shapeType:'rail',w:100,h:6,d:6,x:70,y:-60,z:0,rot:0});
+  }
+  // ===========================
+
+  updatePartsPanel();
+}
+
+function updatePartsPanel() {
+  let list = document.getElementById('partsList');
+  list.innerHTML = '';
+  parts.forEach((p, i) => {
+    let btn = document.createElement('button');
+    btn.textContent = p.name;
+    btn.onclick = () => selectPart(i);
+    list.appendChild(btn);
+  });
+}
+
+function selectPart(index) {
+  selectedPart = parts[index];
+  document.getElementById('customizationPanel').style.display = 'block';
+  syncSliders();
+  updateMeasurements();
+}
+
+function saveHistory() {
+  history.push(JSON.stringify(parts));
+  future = [];
+}
+
+function undo() {
+  if (history.length > 0) {
+    future.push(JSON.stringify(parts));
+    parts = JSON.parse(history.pop());
+    updatePartsPanel();
+  }
+}
+
+function redo() {
+  if (future.length > 0) {
+    history.push(JSON.stringify(parts));
+    parts = JSON.parse(future.pop());
+    updatePartsPanel();
+  }
+}
+
+function deletePart() {
+  if (!selectedPart) return;
+  saveHistory();
+  parts = parts.filter(p => p !== selectedPart);
+  selectedPart = null;
+  document.getElementById('customizationPanel').style.display = 'none';
+  updatePartsPanel();
+}
+
+function movePart(dx, dy, dz) {
+  if (!selectedPart) return;
+  saveHistory();
+  selectedPart.x += dx;
+  selectedPart.y += dy;
+  selectedPart.z += dz;
+  syncSliders();
+}
+
+function syncSliders() {
+  if (!selectedPart) return;
+  document.getElementById('widthSlider').value = selectedPart.w;
+  document.getElementById('heightSlider').value = selectedPart.h;
+  document.getElementById('depthSlider').value = selectedPart.d;
+  document.getElementById('rotationSlider').value = selectedPart.rot;
+}
+
+function updateMeasurements() {
+  if (!selectedPart) return;
+  unit = document.getElementById('unitSelect').value;
+  const conv = (val) => {
+    if (unit === "cm") return val.toFixed(1) + " cm";
+    if (unit === "in") return (val / 2.54).toFixed(2) + " in";
+    if (unit === "ft") return (val / 30.48).toFixed(2) + " ft";
+  };
+  document.getElementById('measurementValues').innerHTML = `
+    Width: ${conv(selectedPart.w)}<br>
+    Height: ${conv(selectedPart.h)}<br>
+    Depth: ${conv(selectedPart.d)}
+  `;
+}
+
+function sketch(p) {
+  p.preload = function() {
+    let imgElement = document.getElementById("woodTexture");
+    textureImg = p.loadImage(imgElement.src);
+  };
+  p.setup = function() {
+    p.createCanvas(p.select('#workspaceContainer').width, 300, p.WEBGL);
+  };
+  p.draw = function() {
+    p.background(220);
+    p.orbitControl();
+    p.directionalLight(255,255,255,0.5,1,-0.5);
+    p.ambientLight(150);
+
+    parts.forEach(part => {
+      p.push();
+      p.translate(part.x, part.y, part.z);
+      p.rotateY(p.radians(part.rot));
+
+      if (part === selectedPart) {
+        p.noStroke();
+        p.fill('rgba(255,0,0,0.6)');
+      } else if (textureImg) {
+        p.noStroke();
+        p.texture(textureImg);
+      } else {
+        p.fill('brown');
+      }
+
+      p.box(part.w, part.h, part.d);
+      p.pop();
+
+      // Draw simple ruler if this is the selected part
+      if (part === selectedPart) {
+        drawRuler(p, part);
+      }
+    });
+  };
+
+  function drawRuler(p, part) {
+    const conv = (val) => {
+      if (unit === "cm") return val.toFixed(1) + " cm";
+      if (unit === "in") return (val / 2.54).toFixed(2) + " in";
+      if (unit === "ft") return (val / 30.48).toFixed(2) + " ft";
+    };
+    p.push();
+    p.translate(part.x, part.y, part.z);
+    p.rotateY(p.radians(part.rot));
+    p.stroke(0);
+    p.strokeWeight(2);
+
+    // Width line (X-axis)
+    p.line(-part.w/2, part.h/2 + 10, 0, part.w/2, part.h/2 + 10, 0);
+    p.push();
+    p.translate(0, part.h/2 + 15, 0);
+    p.rotateX(p.HALF_PI);
+    p.fill(0); p.noStroke();
+    p.textAlign(p.CENTER, p.CENTER);
+    p.text(conv(part.w), 0, 0);
+    p.pop();
+
+    // Height line (Y-axis)
+    p.line(part.w/2 + 10, -part.h/2, 0, part.w/2 + 10, part.h/2, 0);
+    p.push();
+    p.translate(part.w/2 + 15, 0, 0);
+    p.rotateZ(p.HALF_PI);
+    p.fill(0); p.noStroke();
+    p.textAlign(p.CENTER, p.CENTER);
+    p.text(conv(part.h), 0, 0);
+    p.pop();
+
+    // Depth line (Z-axis)
+    p.line(0, part.h/2 + 10, -part.d/2, 0, part.h/2 + 10, part.d/2);
+    p.push();
+    p.translate(0, part.h/2 + 15, 0);
+    p.rotateX(p.HALF_PI);
+    p.fill(0); p.noStroke();
+    p.textAlign(p.CENTER, p.CENTER);
+    p.text(conv(part.d), 0, 0);
+    p.pop();
+
+    p.pop();
+  }
+}
+
+['widthSlider','heightSlider','depthSlider','rotationSlider'].forEach(id=>{
+  document.getElementById(id).addEventListener('input', e=>{
+    if (!selectedPart) return;
+    saveHistory();
+    if (id==='widthSlider') selectedPart.w = +e.target.value;
+    if (id==='heightSlider') selectedPart.h = +e.target.value;
+    if (id==='depthSlider') selectedPart.d = +e.target.value;
+    if (id==='rotationSlider') selectedPart.rot = +e.target.value;
+    updateMeasurements();
+  });
+});
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('service-worker.js').then(()=>console.log('Service Worker Registered'));
+}
+</script>
+</body>
+</html>
